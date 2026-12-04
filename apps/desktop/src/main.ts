@@ -16,6 +16,7 @@ import { createDesktopState } from './state.js'
 import { loadClientURL } from './startup.js'
 import { HIDE_WINDOW_MENU_ID, installPasteMenu, pasteAttachments } from './paste.js'
 import { createDesktopDevice } from './device.js'
+import { createVideoWallpaper } from './wallpaper.js'
 import { SetupPhase } from './progress.js'
 import type { Session } from 'electron'
 import type { Gateway } from './gateway.js'
@@ -49,6 +50,7 @@ let gateway: Gateway | undefined
 let window: BrowserWindow | undefined
 let state: DesktopState | undefined
 let device: ReturnType<typeof createDesktopDevice> | undefined
+let wallpaper: ReturnType<typeof createVideoWallpaper> | undefined
 let quitting = false
 let quitRequested = false
 let bootstrapController: BootstrapController | undefined
@@ -120,6 +122,8 @@ app.on('will-quit', (event) => {
     event.preventDefault()
     quitting = true
     desktopUpdater?.close()
+    wallpaper?.close()
+    wallpaper = undefined
     for (const notification of notifications) {
       notification.close()
     }
@@ -445,6 +449,37 @@ function installCoreMenu(): void {
   Menu.setApplicationMenu(menu)
 }
 
+function installWallpaperMenu(): void {
+  if (process.platform !== 'win32' || diagnostics || !window) return
+  const owner = window
+  const report = (error: unknown): void => {
+    if (!owner.isDestroyed()) {
+      void dialog.showMessageBox(owner, { type: 'error', title: 'Video wallpaper',
+        message: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  const videoWallpaper = createVideoWallpaper(report)
+  wallpaper = videoWallpaper
+  owner.once('closed', () => {
+    videoWallpaper.close()
+    if (wallpaper === videoWallpaper) wallpaper = undefined
+  })
+  const submenu = new Menu()
+  submenu.append(new MenuItem({ label: 'Choose video…', click: (): void => {
+    void (async () => {
+      const result = await dialog.showOpenDialog(owner, { title: 'Choose a video wallpaper',
+        properties: ['openFile'], filters: [{ name: 'Video', extensions: ['mp4', 'webm', 'ogv'] }] })
+      if (!result.canceled && result.filePaths[0] && !owner.isDestroyed()) {
+        await videoWallpaper.apply(result.filePaths[0])
+      }
+    })().catch(report)
+  } }))
+  submenu.append(new MenuItem({ label: 'Stop video wallpaper', click: (): void => videoWallpaper.stop() }))
+  const menu = Menu.getApplicationMenu() ?? new Menu()
+  menu.append(new MenuItem({ label: 'Wallpaper', submenu }))
+  Menu.setApplicationMenu(menu)
+}
+
 async function start(): Promise<void> {
   const updateAppearance = (): void => {
     if (quitRequested || quitting) {
@@ -479,6 +514,8 @@ async function start(): Promise<void> {
       await Promise.all([device?.close(), state?.close(), bootstrapController?.close()])
       quitting = true
       desktopUpdater.close()
+      wallpaper?.close()
+      wallpaper = undefined
       gateway?.close()
     } })
   desktopUpdater.start()
@@ -492,6 +529,7 @@ async function start(): Promise<void> {
   void bootstrapController.start()
   await showClient(origin ?? await profileOrigin())
   installCoreMenu()
+  installWallpaperMenu()
 }
 
 if (ownsInstance) {

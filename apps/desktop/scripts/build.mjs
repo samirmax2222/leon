@@ -136,6 +136,9 @@ try {
     }
   }
   await cp(path.join(REPOSITORY, 'apps/web/dist'), path.join(staging, 'web'), { recursive: true })
+  if (process.platform === 'win32') {
+    await cp(path.join(ROOT, 'wallpaper'), path.join(staging, 'wallpaper'), { recursive: true })
+  }
   await writeFile(path.join(staging, 'package.json'), JSON.stringify({
     name: desktop.name,
     productName: desktop.productName,
